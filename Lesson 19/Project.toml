@@ -1,0 +1,17 @@
+[deps]
+FileIO = "5789e2e9-d7fb-5bc7-8068-2c6fae9b9549"
+GLFW = "f7f18e0c-5ee9-5ccd-a5bf-e8befd85ed98"
+ImageCore = "a09fc81d-aa75-5fe9-8630-4744c3626534"
+IndirectArrays = "9b13fd28-a010-5f03-acff-a1bbcff69959"
+ModernGL = "66fc600b-dfda-50eb-8b99-91cfa97b1301"
+StaticArrays = "90137ffa-7385-5640-81b9-e52037218182"
+
+[compat]
+FileIO = "1"
+GLFW = "3"
+ImageCore = "0.10"
+IndirectArrays = "1"
+ModernGL = "1"
+StaticArrays = "1"
+julia = "1.10"
+
