@@ -22,7 +22,7 @@ const _COLORS = (
     (0.5,  0.5,  1.0),
     (0.75, 0.5,  1.0),
     (1.0,  0.5,  1.0),
-    (1.0,  0.5,  0.75)
+    (1.0,  0.5,  0.75),
 )
 
 ############################################################################################
@@ -91,6 +91,31 @@ function reinitialize_particles!(particles::Vector{Particle})
 end
 
 """
+    update_centers!(centers::Vector{GLfloat}, particles::Vector{Particle}; kwargs...) -> Nothing
+
+Update the center positions of the particles in the `centers` array based on the position
+information in `particles`.
+"""
+function update_centers!(centers::Vector{GLfloat}, particles::Vector{Particle})
+    len_centers = length(centers)
+
+    k = firstindex(centers)
+    @inbounds for p in particles
+        k + 3 >= len_centers && break
+
+        r = p.position
+
+        centers[k]     = r[1]
+        centers[k + 1] = r[2]
+        centers[k + 2] = r[3]
+
+        k += 3
+    end
+
+    return nothing
+end
+
+"""
     update_particles!(particles::Vector{Particle}, x_speed_offset::Number, y_speed_offset::Number, color_state::Int) -> Nothing
 
 Update the `particles` by applying velocity, gravity, and fading. Respawn particles that
@@ -101,7 +126,7 @@ function update_particles!(
     particles::Vector{Particle},
     x_speed_offset::Number,
     y_speed_offset::Number,
-    color_state::Int
+    color_state::Int,
 )
     for p in particles
         p.velocity += p.gravity
@@ -129,83 +154,25 @@ function update_particles!(
 end
 
 """
-    update_vertice_colors!(colors::Vector{GLfloat}, particles::Vector{Particle}; kwargs...) -> Nothing
+    update_instance_colors!(colors::Vector{GLfloat}, particles::Vector{Particle}; kwargs...) -> Nothing
 
-Update the colors of the vertices based on the particle colors.
+Update the colors of the instances based on the particle colors.
 """
-function update_vertice_colors!(colors::Vector{GLfloat}, particles::Vector{Particle})
+function update_instance_colors!(colors::Vector{GLfloat}, particles::Vector{Particle})
     len_colors = length(colors)
 
     k = firstindex(colors)
     @inbounds for p in particles
-        k + 24 >= len_colors && break
+        k + 4 >= len_colors && break
 
-        life = p.life
+        c    = p.color
 
-        for _ in 1:6
-            colors[k]     = p.color[1]
-            colors[k + 1] = p.color[2]
-            colors[k + 2] = p.color[3]
-            colors[k + 3] = life
-            k += 4
-        end
-    end
+        colors[k]     = c[1]
+        colors[k + 1] = c[2]
+        colors[k + 2] = c[3]
+        colors[k + 3] = p.life
 
-    return nothing
-end
-
-"""
-    update_vertices!(vertices::Vector{GLfloat}, particles::Vector{Particle}; kwargs...) -> Nothing
-
-Update the vertex positions in `vertices` based on the position of the `particles`.
-
-# Keywords
-
-- `edge_length::Float32`: The length of the edges in the square representing each particle.
-    (**Default**: `1.0f0`)
-"""
-function update_vertices!(
-    vertices::Vector{GLfloat},
-    particles::Vector{Particle};
-    edge_length::Float32 = 1.0f0
-)
-    len_vertices = length(vertices)
-
-    k = firstindex(vertices)
-    @inbounds for particle in particles
-        k + 12 >= len_vertices && break
-
-        p = particle.position
-
-        vertices[k]     = p[1] - edge_length / 2
-        vertices[k + 1] = p[2] - edge_length / 2
-        vertices[k + 2] = p[3]
-        k += 3
-
-        vertices[k]     = p[1] - edge_length / 2
-        vertices[k + 1] = p[2] + edge_length / 2
-        vertices[k + 2] = p[3]
-        k += 3
-
-        vertices[k]     = p[1] + edge_length / 2
-        vertices[k + 1] = p[2] - edge_length / 2
-        vertices[k + 2] = p[3]
-        k += 3
-
-        vertices[k]     = p[1] + edge_length / 2
-        vertices[k + 1] = p[2] - edge_length / 2
-        vertices[k + 2] = p[3]
-        k += 3
-
-        vertices[k]     = p[1] - edge_length / 2
-        vertices[k + 1] = p[2] + edge_length / 2
-        vertices[k + 2] = p[3]
-        k += 3
-
-        vertices[k]     = p[1] + edge_length / 2
-        vertices[k + 1] = p[2] + edge_length / 2
-        vertices[k + 2] = p[3]
-        k += 3
+        k += 4
     end
 
     return nothing
@@ -273,9 +240,14 @@ function run()
     vert_source = """
         #version 410 core
 
-        layout(location = 0) in vec3 in_position;
+        // For each instance, those variables contain the information about the quad. Hence,
+        // they are repeater 6 times per instance.
+        layout(location = 0) in vec2 in_corner;
         layout(location = 1) in vec2 in_texCoord;
-        layout(location = 2) in vec4 in_color;
+
+        // Per-instance attributes (each instance is a particle).
+        layout(location = 2) in vec3 in_center;
+        layout(location = 3) in vec4 in_color;
 
         uniform mat4 uProj;
         uniform mat4 uView;
@@ -285,7 +257,9 @@ function run()
 
         void main(void)
         {
-            gl_Position = uProj * uView * vec4(in_position, 1.0);
+            vec3 worldPos = in_center + vec3(in_corner, 0.0);
+            gl_Position = uProj * uView * vec4(worldPos, 1.0);
+
             vTexCoord = in_texCoord;
             vColor = in_color;
         }
@@ -307,7 +281,7 @@ function run()
 
             // We will discard pixels that are almost black in the texture.
             //if (texColor.r + texColor.g + texColor.b < 0.2)
-              // discard;
+            //    discard;
 
             frag_color = texColor * vColor;
         }
@@ -325,34 +299,58 @@ function run()
 
     # == Vertices, Texture Coordinates and Colors ==========================================
 
-    # Allocate the arrays.
-    vertices        = zeros(GLfloat, 18num_particles)
-    tex_coordinates = zeros(GLfloat, 12num_particles)
-    tex_colors      = zeros(GLfloat, 24num_particles)
+    # -- Static Base Quad (Corners + Texture Coordinates) ----------------------------------
 
-    # Update the texture coordinates that will be fixed.
-    update_tex_coordinates!(tex_coordinates)
+    # Define a quad centered at the origin with size 1x1.
+    corners = GLfloat[
+        -0.5f0, -0.5f0,
+        -0.5f0,  0.5f0,
+         0.5f0, -0.5f0,
+         0.5f0, -0.5f0,
+        -0.5f0,  0.5f0,
+         0.5f0,  0.5f0,
+    ]
+
+    # Texture coordinates for the quad.
+    tex_coordinates = GLfloat[
+        0.0f0, 0.0f0,
+        0.0f0, 1.0f0,
+        1.0f0, 0.0f0,
+        1.0f0, 0.0f0,
+        0.0f0, 1.0f0,
+        1.0f0, 1.0f0,
+    ]
+
+    # -- Per-Instance Buffers --------------------------------------------------------------
+
+    centers = zeros(GLfloat, 3num_particles)
+    colors  = zeros(GLfloat, 4num_particles)
 
     # == VBO and VAO =======================================================================
 
-    # Create the buffers in the GPU memory.
-    vertex_vbo         = create_opengl_vbo(vertices)
-    tex_coordinate_vbo = create_opengl_vbo(tex_coordinates)
-    tex_color_vbo      = create_opengl_vbo(tex_colors)
+    corner_vbo    = create_opengl_vbo(corners)
+    textcoord_vbo = create_opengl_vbo(tex_coordinates)
+    center_vbo    = create_opengl_vbo(centers, GL_STREAM_DRAW)
+    color_vbo     = create_opengl_vbo(colors, GL_STREAM_DRAW)
 
     vao = create_opengl_vao(
         [
-            (vertex_vbo,         GL_ARRAY_BUFFER, 3, GL_FLOAT),
-            (tex_coordinate_vbo, GL_ARRAY_BUFFER, 2, GL_FLOAT),
-            (tex_color_vbo,      GL_ARRAY_BUFFER, 4, GL_FLOAT)
+            (corner_vbo,    GL_ARRAY_BUFFER, 2, GL_FLOAT),
+            (textcoord_vbo, GL_ARRAY_BUFFER, 2, GL_FLOAT),
+            (center_vbo,    GL_ARRAY_BUFFER, 3, GL_FLOAT),
+            (color_vbo,     GL_ARRAY_BUFFER, 4, GL_FLOAT),
         ]
     )
+
+    # Mark attributes 2 and 3 as per-instance.
+    glVertexAttribDivisor(2, 1)
+    glVertexAttribDivisor(3, 1)
 
     # == Matrices ==========================================================================
 
     # -- Projection Matrix -----------------------------------------------------------------
 
-    configure_projection_matrix!(window, program; location = "uProj")
+    projection_matrix!(window, program; location = "uProj")
 
     # -- View Matrix -----------------------------------------------------------------------
 
@@ -369,7 +367,10 @@ function run()
     # == Main Loop =========================================================================
 
     particles = initialize_particles(num_particles)
-    update_vertices!(vertices, particles)
+
+    # Initialize both centers and colors before the loop
+    update_centers!(centers, particles)
+    update_instance_colors!(colors, particles)
 
     glEnable(GL_CULL_FACE)
     glCullFace(GL_BACK)
@@ -423,8 +424,8 @@ function run()
         if GLFW.GetKey(window, GLFW.KEY_TAB) == GLFW.PRESS
             tab_pressed = true
             reinitialize_particles!(particles)
-            update_vertices!(vertices, particles)
-            update_vertice_colors!(tex_colors, particles)
+            update_centers!(centers, particles)
+            update_instance_colors!(colors, particles)
         end
 
         if tab_pressed && GLFW.GetKey(window, GLFW.KEY_TAB) == GLFW.RELEASE
@@ -444,22 +445,22 @@ function run()
 
         if !tab_pressed
             update_particles!(particles, x_speed_offset, y_speed_offset, color_state)
-            update_vertices!(vertices, particles)
-            update_vertice_colors!(tex_colors, particles)
+            update_centers!(centers, particles)
+            update_instance_colors!(colors, particles)
         end
 
         # == Render Scene ==================================================================
 
-        glBindBuffer(GL_ARRAY_BUFFER, vertex_vbo)
-        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(vertices), vertices)
+        glBindBuffer(GL_ARRAY_BUFFER, center_vbo)
+        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(centers), centers)
 
-        glBindBuffer(GL_ARRAY_BUFFER, tex_color_vbo)
-        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(tex_colors), tex_colors)
+        glBindBuffer(GL_ARRAY_BUFFER, color_vbo)
+        glBufferSubData(GL_ARRAY_BUFFER, 0, sizeof(colors), colors)
 
         glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
 
         glBindVertexArray(vao)
-        glDrawArrays(GL_TRIANGLES, 0, 6num_particles)
+        glDrawArraysInstanced(GL_TRIANGLES, 0, 6, num_particles)
 
         GLFW.SwapBuffers(window)
     end

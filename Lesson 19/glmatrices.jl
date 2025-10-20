@@ -58,14 +58,30 @@ function perspective_matrix(fov::Number, aspect::Number, znear::Number, zfar::Nu
     return m
 end
 
-function configure_projection_matrix!(
+"""
+    projection_matrix!(window::GLFW.Window, program::GLuint; kwargs...) -> Nothing
+
+Configure the projection matrix uniform in the given shader program and set up a
+framebuffer size callback to update it on window resize.
+
+# Keywords
+
+- `fov::Number`: Camera field of view [deg].
+    (**Default**: `45`)
+- `location::String`: Uniform location in the shader program.
+    (**Default**: `"uProj"`)
+- `znear::Number`: Near clipping plane.
+    (**Default**: `0.1`)
+- `zfar::Number`: Far clipping plane.
+    (**Default**: `1000.0`)
+"""
+function projection_matrix!(
     window::GLFW.Window,
     program::GLuint;
     fov::Number = 45,
     location::String = "uProj",
     znear::Number = 0.1,
-    zfar::Number = 1000.0
-
+    zfar::Number = 1000.0,
 )
     width, height = GLFW.GetFramebufferSize(window)
     T = typeof(width)

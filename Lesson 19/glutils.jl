@@ -92,15 +92,17 @@ function create_opengl_program(shaders...)
 end
 
 """
-    create_opengl_vbo(data::AbstractArray) -> GLuint
+    create_opengl_vbo(data::AbstractArray, usage::GLenum = GL_STATIC_DRAW) -> GLuint
 
-Create an OpenGL Vertex Buffer Object (VBO) from the provided `data`.
+Create an OpenGL Vertex Buffer Object (VBO) from the provided `data` array. The `usage`
+parameter specifies the expected usage pattern of the data store (default is
+`GL_STATIC_DRAW`).
 """
-function create_opengl_vbo(data::AbstractArray)
+function create_opengl_vbo(data::AbstractArray, usage::GLenum = GL_STATIC_DRAW)
     vbo = Ref{GLuint}(0)
     glGenBuffers(1, vbo)
     glBindBuffer(GL_ARRAY_BUFFER, vbo[])
-    glBufferData(GL_ARRAY_BUFFER, sizeof(data), data, GL_STATIC_DRAW)
+    glBufferData(GL_ARRAY_BUFFER, sizeof(data), data, usage)
     return vbo[]
 end
 
@@ -189,8 +191,7 @@ function load_texture(index::Int, path::AbstractString)
     img = load(path)
 
     # We need to convert the image to a raw array of bytes.
-    # img_rgba = convert.(RGBA{N0f8}, img)
-    img_rgba = img
+    img_rgba = convert.(RGBA{N0f8}, img)
     height, width = size(img_rgba)
 
     ch  = channelview(img_rgba)
@@ -216,7 +217,7 @@ function load_texture(index::Int, path::AbstractString)
 
     tex = Ref{GLuint}(0)
     glGenTextures(1, tex)
-    glBindTexture(GL_TEXTURE_2D, index)
+    glBindTexture(GL_TEXTURE_2D, tex[])
     glPixelStorei(GL_UNPACK_ALIGNMENT, 1)
 
     glTexImage2D(
@@ -238,15 +239,6 @@ function load_texture(index::Int, path::AbstractString)
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR_MIPMAP_LINEAR)
 
     return tex[]
-end
-
-function view(pos::AbstractVector)
-    return @SMatrix GLfloat[
-        1       0       0  -pos[1]
-        0       1       0  -pos[2]
-        0       0       1  -pos[3]
-        0       0       0        1
-    ]
 end
 
 """
